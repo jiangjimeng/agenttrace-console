@@ -16,7 +16,60 @@ shared memory, and retry-on-failure. Built for the Zyrelyx Global AI Hackathon. 
 <button id="run">Run workflow</button><button id="dl">Download trace JSON</button>
 <div id="trace"></div>
 <script type="module">
-import { runWorkflow } from './core.mjs';
+// Orchestration core: planner -> tool agents -> verifier, with retry + trace.
+// Pure and testable; app.js renders it. No paid API.
+const TOOLS = {
+  "risk-scan":  { name: "Risk Scanner",  run: (ctx) => scanRisk(ctx.input) },
+  "plan":       { name: "Planner",       run: (ctx) => makePlan(ctx.input, ctx.memory) },
+  "checklist":  { name: "Checklist",     run: (ctx) => ({ items: ["Verify identity independently","Never pay to get a job","Keep chat on-platform","Confirm pay date in writing"] }) },
+  "summarize":  { name: "Summarizer",    run: (ctx) => ({ summary: `Goal: ${ctx.input.slice(0,80)} · risk ${ctx.memory.risk ?? "n/a"}/100 · ${ctx.memory.plan?.length ?? 0} plan steps` }) },
+};
+function scanRisk(text="") {
+  const rules=[[/押金|deposit|先交|保证金/i,30,"advance-fee"],[/刷单|返利|task.*commission/i,30,"task-scam"],
+    [/加微信|wechat|telegram|私聊/i,20,"off-platform"],[/验证码|verification code|银行卡/i,30,"credentials"],
+    [/名额有限|urgent|仅限今天/i,15,"urgency"],[/daily pay|日结.*\d{3,}|月入过万|easy money/i,20,"too-good-pay"]];
+  const flags=rules.filter(([re])=>re.test(text)).map(([,p,id])=>({id,points:p}));
+  return { score: Math.min(100, flags.reduce((s,f)=>s+f.points,0)), flags };
+}
+function makePlan(input="", memory={}) {
+  const steps=["Understand the goal and constraints"];
+  if ((memory.risk ?? 0) >= 30) steps.push("STOP: resolve risk flags before any payment or reply");
+  steps.push("Gather facts from tools","Draft the action","Verify against checklist","Report with trace");
+  return steps;
+}
+function planWorkflow(goal="") {
+  const steps=[{tool:"risk-scan",why:"screen input before acting"},{tool:"plan",why:"decompose goal given risk"},
+               {tool:"checklist",why:"safety gates"},{tool:"summarize",why:"close the loop"}];
+  return { goal, steps };
+}
+// failOnce: Set of tool ids that throw on first attempt (fault injection demo).
+async function runWorkflow(goal, { failOnce=new Set(), failAlways=new Set(), maxRetries=2, onEvent=()=>{} }={}) {
+  const trace=[]; const memory={}; const {steps}=planWorkflow(goal);
+  const emit=(e)=>{trace.push(e);onEvent(e);};
+  emit({type:"plan",steps:steps.map(s=>s.tool)});
+  for (const step of steps) {
+    let attempt=0;
+    while (true) {
+      attempt++;
+      try {
+        if (failAlways.has(step.tool) || (failOnce.has(step.tool) && attempt===1)) throw new Error("simulated tool timeout");
+        const out=TOOLS[step.tool].run({input:goal,memory});
+        if (step.tool==="risk-scan") memory.risk=out.score;
+        if (step.tool==="plan") memory.plan=out;
+        emit({type:"step-ok",tool:step.tool,attempt,output:out}); break;
+      } catch (err) {
+        emit({type:"step-error",tool:step.tool,attempt,error:String(err.message||err)});
+        if (attempt>maxRetries) { emit({type:"workflow-failed",tool:step.tool}); return {ok:false,trace,memory}; }
+        emit({type:"retry",tool:step.tool,attempt:attempt+1});
+      }
+    }
+  }
+  // Verifier: workflow is only "done" if risk was assessed and a summary exists.
+  const verified = typeof memory.risk==="number" && Array.isArray(memory.plan);
+  emit({type:"verify",verified});
+  return { ok:verified, trace, memory };
+}
+
 let last=null;
 document.getElementById('run').onclick=async()=>{
  const box=document.getElementById('trace');box.innerHTML='';

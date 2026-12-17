@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="AgentTrace Console: multi-agent orchestration with audit trace, shared memory, retry and a verifier.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧭</text></svg>">
+<title>AgentTrace Console — multi-agent orchestration you can audit</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b1220;color:#e8eef7;max-width:900px;margin:auto;padding:24px}
+.sub{color:#9fb3c8}textarea{width:100%;box-sizing:border-box;background:#0f1930;color:#e8eef7;border:1px solid #2b4066;border-radius:10px;padding:12px}
+button{background:#2563eb;color:#fff;border:0;border-radius:10px;padding:10px 20px;cursor:pointer;margin:8px 8px 0 0}
+.ev{background:#131e33;border-left:4px solid #2563eb;border-radius:8px;padding:10px 14px;margin:8px 0;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}
+.err{border-color:#ef4444}.ok{border-color:#22c55e}label{font-size:14px;color:#cbd5e1}</style></head><body>
+<h1>🧭 AgentTrace Console</h1>
+<p class="sub">A multi-agent workflow — Planner → Risk Scanner → Checklist → Summarizer → Verifier — with a full audit trace,
+shared memory, and retry-on-failure. Built for the Zyrelyx Global AI Hackathon. Runs entirely in your browser.</p>
+<textarea id="goal" rows="3">A part-time job post says: pay a 200 deposit first, add WeChat, daily pay. Help me decide what to do.</textarea>
+<label><input type="checkbox" id="fault"> Inject a tool failure (watch it retry)</label><br>
+<label><input type="checkbox" id="dead"> Inject a permanent failure (watch the retry cap + workflow-failed)</label><br>
+<button id="run">Run workflow</button><button id="dl">Download trace JSON</button>
+<div id="trace"></div>
+<script type="module">
+import { runWorkflow } from './core.mjs';
+let last=null;
+document.getElementById('run').onclick=async()=>{
+ const box=document.getElementById('trace');box.innerHTML='';
+ const fail=document.getElementById('fault').checked?new Set(['risk-scan']):new Set();
+ const dead=document.getElementById('dead').checked?new Set(['risk-scan']):new Set();
+ last=await runWorkflow(document.getElementById('goal').value,{failOnce:fail,failAlways:dead,onEvent:e=>{
+   const d=document.createElement('div');d.className='ev '+(e.type.includes('error')||e.type.includes('failed')?'err':e.type==='verify'?'ok':'');
+   d.textContent=JSON.stringify(e,null,1);box.appendChild(d);}});
+};
+document.getElementById('dl').onclick=()=>{if(!last)return alert('Run first');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:'application/json'}));
+ a.download='agenttrace.json';a.click();};
+</script></body></html>

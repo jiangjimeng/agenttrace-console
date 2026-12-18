@@ -1,85 +1,200 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="AgentTrace Console: multi-agent orchestration with audit trace, shared memory, retry and a verifier.">
+<!doctype html>
+<html lang="zh-CN" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="description" content="AgentTrace Console — multi-agent orchestration with a full audit trace. Agent 每一步做了什么，看得见。">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧭</text></svg>">
-<title>AgentTrace Console — multi-agent orchestration you can audit</title>
-<style>body{font-family:system-ui,sans-serif;background:#0b1220;color:#e8eef7;max-width:900px;margin:auto;padding:24px}
-.sub{color:#9fb3c8}textarea{width:100%;box-sizing:border-box;background:#0f1930;color:#e8eef7;border:1px solid #2b4066;border-radius:10px;padding:12px}
-button{background:#2563eb;color:#fff;border:0;border-radius:10px;padding:10px 20px;cursor:pointer;margin:8px 8px 0 0}
-.ev{background:#131e33;border-left:4px solid #2563eb;border-radius:8px;padding:10px 14px;margin:8px 0;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}
-.err{border-color:#ef4444}.ok{border-color:#22c55e}label{font-size:14px;color:#cbd5e1}</style></head><body>
-<h1>🧭 AgentTrace Console</h1>
-<p class="sub">A multi-agent workflow — Planner → Risk Scanner → Checklist → Summarizer → Verifier — with a full audit trace,
-shared memory, and retry-on-failure. Built for the Zyrelyx Global AI Hackathon. Runs entirely in your browser.</p>
-<textarea id="goal" rows="3">A part-time job post says: pay a 200 deposit first, add WeChat, daily pay. Help me decide what to do.</textarea>
-<label><input type="checkbox" id="fault"> Inject a tool failure (watch it retry)</label><br>
-<label><input type="checkbox" id="dead"> Inject a permanent failure (watch the retry cap + workflow-failed)</label><br>
-<button id="run">Run workflow</button><button id="dl">Download trace JSON</button>
-<div id="trace"></div>
+<title>AgentTrace Console — Agent 执行轨迹控制台</title>
+<style>
+:root{--bg:#070d1a;--panel:#0e1830;--panel2:#111f3d;--line:#22365e;--text:#e8eef7;--muted:#9fb3c8;--blue:#2f6bff;--klein:#002fa7;--green:#22c55e;--red:#ef4444;--amber:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:radial-gradient(1000px 500px at 50% -10%,#122a5e 0%,var(--bg) 60%);color:var(--text);min-height:100vh}
+.wrap{max-width:920px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:34px;margin:0 0 6px;letter-spacing:.2px}
+h1 .en{color:#7aa5ff}
+.sub{color:var(--muted);line-height:1.7;margin:0 0 8px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 26px}
+.step{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px}
+.step b{color:#7aa5ff;font-weight:600}
+.arrow{color:#4d6aa3}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+label.lab{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}
+textarea{width:100%;background:#0a1428;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:15px;line-height:1.6;resize:vertical}
+textarea:focus{outline:2px solid var(--blue);border-color:transparent}
+.opts{display:flex;flex-wrap:wrap;gap:18px;margin:14px 0 4px}
+.opts label{font-size:14px;color:#cbd5e1;cursor:pointer;display:flex;gap:8px;align-items:center}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--blue)}
+.btns{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+button{border:0;border-radius:12px;padding:11px 22px;font-size:15px;cursor:pointer;font-weight:600}
+#run{background:linear-gradient(135deg,var(--blue),var(--klein));color:#fff}
+#run:hover{filter:brightness(1.15)}
+#dl{background:transparent;color:#cbd5e1;border:1px solid var(--line)}
+#dl:hover{border-color:#3b5a94}
+#status{margin:22px 0 6px;font-size:14px;color:var(--muted);min-height:20px}
+#status b{color:var(--text)}
+.ev{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:12px;padding:14px 16px;margin:10px 0}
+.ev.err{border-left-color:var(--red)}
+.ev.ok{border-left-color:var(--green)}
+.ev.warn{border-left-color:var(--amber)}
+.ev .head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.tag{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#0a1428;border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:#7aa5ff}
+.ev .title{font-weight:600}
+.ev .desc{color:var(--muted);font-size:14px;line-height:1.65;margin-top:6px;white-space:pre-wrap;word-break:break-word}
+.ev details{margin-top:8px}
+.ev summary{font-size:12px;color:#5f7bab;cursor:pointer}
+.ev pre{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#0a1428;border-radius:8px;padding:12px;overflow:auto;margin:8px 0 0;color:#b9cdf0}
+.risk{display:inline-block;border-radius:999px;padding:2px 12px;font-weight:700;font-size:13px}
+.risk.hi{background:rgba(239,68,68,.15);color:#fca5a5;border:1px solid rgba(239,68,68,.4)}
+.risk.lo{background:rgba(34,197,94,.12);color:#86efac;border:1px solid rgba(34,197,94,.4)}
+footer{margin-top:36px;color:#5f7bab;font-size:13px;line-height:1.7}
+footer a{color:#7aa5ff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🧭 <span class="en">AgentTrace</span> Console</h1>
+  <p class="sub">多 Agent 工作流控制台：每一步做了什么、为什么失败、重试了几次，全部留痕可查。<br>
+  A multi-agent workflow with a full audit trace, shared memory, retry-on-failure and a verifier. Runs entirely in your browser — no server, no API key.</p>
+
+  <div class="flow" aria-label="workflow">
+    <span class="step"><b>1</b> Risk Scanner 风险扫描</span><span class="arrow">→</span>
+    <span class="step"><b>2</b> Planner 规划</span><span class="arrow">→</span>
+    <span class="step"><b>3</b> Checklist 安全清单</span><span class="arrow">→</span>
+    <span class="step"><b>4</b> Summarizer 总结</span><span class="arrow">→</span>
+    <span class="step"><b>5</b> Verifier 验证</span>
+  </div>
+
+  <div class="card">
+    <label class="lab" for="goal">目标 / 输入（Goal）— 试着描述一个可疑的兼职、链接或请求</label>
+    <textarea id="goal" rows="3">一份兼职招聘信息写着：先付200元押金，加微信联系，日结工资。帮我判断该怎么办。</textarea>
+    <div class="opts">
+      <label><input type="checkbox" id="fault" checked> 注入一次工具故障（看它自动重试）</label>
+      <label><input type="checkbox" id="dead"> 注入永久故障（看重试上限与失败收尾）</label>
+    </div>
+    <div class="btns">
+      <button id="run">▶ 运行工作流 Run</button>
+      <button id="dl">⬇ 下载轨迹 JSON</button>
+    </div>
+  </div>
+
+  <div id="status">尚未运行。点「运行工作流」看完整轨迹。</div>
+  <div id="trace" class="notranslate" translate="no"></div>
+
+  <footer>
+    Built for the Zyrelyx Global AI Hackathon · 纯浏览器运行，数据不离开你的设备 ·
+    <a href="https://github.com/jiangjimeng/agenttrace-console">GitHub 仓库</a>
+  </footer>
+</div>
+
 <script type="module">
-// Orchestration core: planner -> tool agents -> verifier, with retry + trace.
-// Pure and testable; app.js renders it. No paid API.
+// ---- Orchestration core (same logic as core.mjs, inlined for single-file deploy) ----
 const TOOLS = {
-  "risk-scan":  { name: "Risk Scanner",  run: (ctx) => scanRisk(ctx.input) },
-  "plan":       { name: "Planner",       run: (ctx) => makePlan(ctx.input, ctx.memory) },
-  "checklist":  { name: "Checklist",     run: (ctx) => ({ items: ["Verify identity independently","Never pay to get a job","Keep chat on-platform","Confirm pay date in writing"] }) },
-  "summarize":  { name: "Summarizer",    run: (ctx) => ({ summary: `Goal: ${ctx.input.slice(0,80)} · risk ${ctx.memory.risk ?? "n/a"}/100 · ${ctx.memory.plan?.length ?? 0} plan steps` }) },
+  "risk-scan": { name: "Risk Scanner", run: (ctx) => scanRisk(ctx.input) },
+  "plan": { name: "Planner", run: (ctx) => makePlan(ctx.input, ctx.memory) },
+  "checklist": { name: "Checklist", run: () => ({ items: ["Verify identity independently 独立核实身份", "Never pay to get a job 找工作不先交钱", "Keep chat on-platform 聊天留在平台内", "Confirm pay date in writing 发薪日写清楚"] }) },
+  "summarize": { name: "Summarizer", run: (ctx) => ({ summary: `Goal: ${ctx.input.slice(0, 80)} · risk ${ctx.memory.risk ?? "n/a"}/100 · ${ctx.memory.plan?.length ?? 0} plan steps` }) },
 };
-function scanRisk(text="") {
-  const rules=[[/押金|deposit|先交|保证金/i,30,"advance-fee"],[/刷单|返利|task.*commission/i,30,"task-scam"],
-    [/加微信|wechat|telegram|私聊/i,20,"off-platform"],[/验证码|verification code|银行卡/i,30,"credentials"],
-    [/名额有限|urgent|仅限今天/i,15,"urgency"],[/daily pay|日结.*\d{3,}|月入过万|easy money/i,20,"too-good-pay"]];
-  const flags=rules.filter(([re])=>re.test(text)).map(([,p,id])=>({id,points:p}));
-  return { score: Math.min(100, flags.reduce((s,f)=>s+f.points,0)), flags };
+function scanRisk(text = "") {
+  const rules = [[/押金|deposit|先交|保证金/i, 30, "advance-fee 预付费用"], [/刷单|返利|task.*commission/i, 30, "task-scam 刷单返利"],
+    [/加微信|wechat|telegram|私聊/i, 20, "off-platform 转到站外"], [/验证码|verification code|银行卡/i, 30, "credentials 索要凭证"],
+    [/名额有限|urgent|仅限今天/i, 15, "urgency 制造紧迫"], [/daily pay|日结|月入过万|easy money/i, 20, "too-good-pay 收益过高"] ];
+  const flags = rules.filter(([re]) => re.test(text)).map(([, p, id]) => ({ id, points: p }));
+  return { score: Math.min(100, flags.reduce((s, f) => s + f.points, 0)), flags };
 }
-function makePlan(input="", memory={}) {
-  const steps=["Understand the goal and constraints"];
-  if ((memory.risk ?? 0) >= 30) steps.push("STOP: resolve risk flags before any payment or reply");
-  steps.push("Gather facts from tools","Draft the action","Verify against checklist","Report with trace");
+function makePlan(input = "", memory = {}) {
+  const steps = ["Understand the goal and constraints 先搞清目标和约束"];
+  if ((memory.risk ?? 0) >= 30) steps.push("STOP: resolve risk flags before any payment or reply 先停下：处理完风险信号再付款或回复");
+  steps.push("Gather facts from tools 用工具收集事实", "Draft the action 起草行动", "Verify against checklist 按清单核对", "Report with trace 带轨迹汇报");
   return steps;
 }
-function planWorkflow(goal="") {
-  const steps=[{tool:"risk-scan",why:"screen input before acting"},{tool:"plan",why:"decompose goal given risk"},
-               {tool:"checklist",why:"safety gates"},{tool:"summarize",why:"close the loop"}];
-  return { goal, steps };
+function planWorkflow(goal = "") {
+  return { goal, steps: [
+    { tool: "risk-scan", why: "screen input before acting 行动前先筛风险" },
+    { tool: "plan", why: "decompose goal given risk 按风险拆解目标" },
+    { tool: "checklist", why: "safety gates 安全关卡" },
+    { tool: "summarize", why: "close the loop 收尾总结" } ] };
 }
-// failOnce: Set of tool ids that throw on first attempt (fault injection demo).
-async function runWorkflow(goal, { failOnce=new Set(), failAlways=new Set(), maxRetries=2, onEvent=()=>{} }={}) {
-  const trace=[]; const memory={}; const {steps}=planWorkflow(goal);
-  const emit=(e)=>{trace.push(e);onEvent(e);};
-  emit({type:"plan",steps:steps.map(s=>s.tool)});
+async function runWorkflow(goal, { failOnce = new Set(), failAlways = new Set(), maxRetries = 2, onEvent = () => {} } = {}) {
+  const trace = [], memory = {}, { steps } = planWorkflow(goal);
+  const emit = (e) => { trace.push(e); onEvent(e); };
+  emit({ type: "plan", steps: steps.map(s => s.tool) });
   for (const step of steps) {
-    let attempt=0;
+    let attempt = 0;
     while (true) {
       attempt++;
       try {
-        if (failAlways.has(step.tool) || (failOnce.has(step.tool) && attempt===1)) throw new Error("simulated tool timeout");
-        const out=TOOLS[step.tool].run({input:goal,memory});
-        if (step.tool==="risk-scan") memory.risk=out.score;
-        if (step.tool==="plan") memory.plan=out;
-        emit({type:"step-ok",tool:step.tool,attempt,output:out}); break;
+        if (failAlways.has(step.tool) || (failOnce.has(step.tool) && attempt === 1)) throw new Error("simulated tool timeout 模拟工具超时");
+        const out = TOOLS[step.tool].run({ input: goal, memory });
+        if (step.tool === "risk-scan") memory.risk = out.score;
+        if (step.tool === "plan") memory.plan = out;
+        emit({ type: "step-ok", tool: step.tool, attempt, output: out }); break;
       } catch (err) {
-        emit({type:"step-error",tool:step.tool,attempt,error:String(err.message||err)});
-        if (attempt>maxRetries) { emit({type:"workflow-failed",tool:step.tool}); return {ok:false,trace,memory}; }
-        emit({type:"retry",tool:step.tool,attempt:attempt+1});
+        emit({ type: "step-error", tool: step.tool, attempt, error: String(err.message || err) });
+        if (attempt > maxRetries) { emit({ type: "workflow-failed", tool: step.tool }); return { ok: false, trace, memory }; }
+        emit({ type: "retry", tool: step.tool, attempt: attempt + 1 });
       }
     }
   }
-  // Verifier: workflow is only "done" if risk was assessed and a summary exists.
-  const verified = typeof memory.risk==="number" && Array.isArray(memory.plan);
-  emit({type:"verify",verified});
-  return { ok:verified, trace, memory };
+  const verified = typeof memory.risk === "number" && Array.isArray(memory.plan);
+  emit({ type: "verify", verified });
+  return { ok: verified, trace, memory };
 }
 
-let last=null;
-document.getElementById('run').onclick=async()=>{
- const box=document.getElementById('trace');box.innerHTML='';
- const fail=document.getElementById('fault').checked?new Set(['risk-scan']):new Set();
- const dead=document.getElementById('dead').checked?new Set(['risk-scan']):new Set();
- last=await runWorkflow(document.getElementById('goal').value,{failOnce:fail,failAlways:dead,onEvent:e=>{
-   const d=document.createElement('div');d.className='ev '+(e.type.includes('error')||e.type.includes('failed')?'err':e.type==='verify'?'ok':'');
-   d.textContent=JSON.stringify(e,null,1);box.appendChild(d);}});
+// ---- Rendering: human-readable cards, raw JSON tucked in <details> ----
+const TITLES = {
+  "plan": ["📋 执行计划 Plan", ""],
+  "step-ok": ["✅ 步骤完成 Step OK", "ok"],
+  "step-error": ["❌ 步骤失败 Step error", "err"],
+  "retry": ["↻ 自动重试 Retry", "warn"],
+  "workflow-failed": ["🛑 工作流失败 Workflow failed", "err"],
+  "verify": ["🔎 验证结果 Verify", "ok"],
 };
-document.getElementById('dl').onclick=()=>{if(!last)return alert('Run first');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:'application/json'}));
- a.download='agenttrace.json';a.click();};
-</script></body></html>
+function describe(e) {
+  if (e.type === "plan") return "顺序：" + e.steps.join(" → ");
+  if (e.type === "step-ok" && e.tool === "risk-scan") {
+    const o = e.output, cls = o.score >= 30 ? "hi" : "lo";
+    const flags = o.flags.length ? o.flags.map(f => `· ${f.id} (+${f.points})`).join("\n") : "· 未命中风险规则";
+    return `风险分 <span class="risk ${cls}">${o.score} / 100</span>\n${flags}`;
+  }
+  if (e.type === "step-ok" && e.tool === "plan") return e.output.map((s, i) => `${i + 1}. ${s}`).join("\n");
+  if (e.type === "step-ok" && e.tool === "checklist") return e.output.items.map(s => "☐ " + s).join("\n");
+  if (e.type === "step-ok" && e.tool === "summarize") return e.output.summary;
+  if (e.type === "step-error") return `${e.tool} 第 ${e.attempt} 次尝试失败：${e.error}`;
+  if (e.type === "retry") return `${e.tool} 将进行第 ${e.attempt} 次尝试`;
+  if (e.type === "workflow-failed") return `${e.tool} 重试次数用完，工作流安全停下，没有继续乱跑。`;
+  if (e.type === "verify") return e.verified ? "通过：风险已评估、计划已生成，结论可信。" : "未通过：缺少必要步骤，结论不可信。";
+  return "";
+}
+let last = null;
+document.getElementById("run").onclick = async () => {
+  const box = document.getElementById("trace"); box.innerHTML = "";
+  const status = document.getElementById("status"); status.textContent = "运行中…";
+  const fail = document.getElementById("fault").checked ? new Set(["risk-scan"]) : new Set();
+  const dead = document.getElementById("dead").checked ? new Set(["risk-scan"]) : new Set();
+  last = await runWorkflow(document.getElementById("goal").value, { failOnce: fail, failAlways: dead, onEvent: (e) => {
+    const [title, cls] = TITLES[e.type] || [e.type, ""];
+    const d = document.createElement("div"); d.className = "ev " + cls;
+    d.innerHTML = `<div class="head"><span class="title"></span><span class="tag"></span></div>
+      <div class="desc"></div>
+      <details><summary>原始事件 JSON</summary><pre></pre></details>`;
+    d.querySelector(".title").textContent = title;
+    d.querySelector(".tag").textContent = e.tool ? `${e.type} · ${e.tool}` : e.type;
+    d.querySelector(".desc").innerHTML = describe(e);
+    d.querySelector("pre").textContent = JSON.stringify(e, null, 2);
+    box.appendChild(d);
+  }});
+  status.innerHTML = last.ok
+    ? `完成 ✅ 共 <b>${last.trace.length}</b> 个事件，风险分 <b>${last.memory.risk}/100</b>，验证通过。`
+    : `已安全停下 🛑 共 <b>${last.trace.length}</b> 个事件，失败原因见下方轨迹。`;
+};
+document.getElementById("dl").onclick = () => {
+  if (!last) return alert("先运行一次工作流 Run first");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(last, null, 2)], { type: "application/json" }));
+  a.download = "agenttrace.json"; a.click();
+};
+</script>
+</body>
+</html>
